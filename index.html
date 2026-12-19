@@ -313,15 +313,18 @@ function openQuiz() {
   setSync();
   if (S.dirty) queueSave(0);
 }
-/* question order: shuffled per person, seeded by their token so it stays the same on resume */
-let O = [], oFor = null;
+/* question order and choice order: shuffled per person, seeded by their token so they stay the same on resume.
+   Answers are always stored as the ORIGINAL choice index (0–2), which the server grades against. */
+let O = [], P = {}, oFor = null;
 function order() {
   if (oFor !== S.token) {
     let h = 2166136261;
     for (const ch of S.token) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
     const rnd = () => { h = (h + 0x6D2B79F5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    O = Q.slice();
-    for (let i = O.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [O[i], O[j]] = [O[j], O[i]]; }
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    O = shuffle(Q.slice());
+    P = {};
+    for (const q of Q) P[q.id] = shuffle(q.c.map((_, i) => i));   // P[id][display position] = original index
     oFor = S.token;
   }
   return O;
@@ -332,8 +335,8 @@ function renderQ() {
   $('qCount').textContent = `ตอบแล้ว ${count()} ข้อ`;
   $('qText').textContent = q.q;
   const a = S.answers[q.id];
-  $('choices').innerHTML = q.c.map((c, i) =>
-    `<button class="choice" data-i="${i}" aria-pressed="${a === i}"><span class="l">${L[i]}</span><span>${esc(c)}</span></button>`).join('');
+  $('choices').innerHTML = P[q.id].map((oi, d) =>
+    `<button class="choice" data-i="${oi}" aria-pressed="${a === oi}"><span class="l">${L[d]}</span><span>${esc(q.c[oi])}</span></button>`).join('');
   $('prevBtn').disabled = S.cur === 1;
   $('nextBtn').textContent = S.cur === 80 ? 'ตรวจทานและส่ง' : 'ข้อถัดไป →';
   updateProgress();
@@ -444,8 +447,8 @@ function renderReview() {
     const a = S.answers[q.id], ok = a === k[q.id];
     const tag = a === undefined ? '<span class="tag s">ไม่ได้ตอบ</span>' : ok ? '<span class="tag y">ถูก</span>' : '<span class="tag n">ผิด</span>';
     return `<div class="rv"><div class="row" style="justify-content:space-between"><span class="mute">ข้อ ${p} · ชุดที่ ${q.set} ข้อ ${q.n}</span>${tag}</div>
-      <p class="q">${esc(q.q)}</p><ul>${q.c.map((c, i) =>
-        `<li class="${i === k[q.id] ? 'right' : i === a ? 'wrong' : ''}">${L[i]}. ${esc(c)}${i === k[q.id] ? ' ✓ เฉลย' : i === a ? ' (คุณตอบ)' : ''}</li>`).join('')}</ul></div>`;
+      <p class="q">${esc(q.q)}</p><ul>${P[q.id].map((i, d) =>
+        `<li class="${i === k[q.id] ? 'right' : i === a ? 'wrong' : ''}">${L[d]}. ${esc(q.c[i])}${i === k[q.id] ? ' ✓ เฉลย' : i === a ? ' (คุณตอบ)' : ''}</li>`).join('')}</ul></div>`;
   }).join('') : '<p style="padding:20px 0;font-weight:600">ถูกหมดทุกข้อ เก่งมาก!</p>';
 }
 $('rFilter').addEventListener('click', e => {
